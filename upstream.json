@@ -1,0 +1,11 @@
+{
+    "project": "PolyStrata",
+    "repository": "https://github.com/VecSzn/PolyStrata.git",
+    "commit": "e4309aaf325176f90a844ad7833b58552b6ef5e1",
+    "engine": "strata-dsv41",
+    "engine_version": "0.1.59.1",
+    "patches": [
+        "patches/pascal-sm61.patch",
+        "patches/q3k-engram.patch"
+    ]
+}

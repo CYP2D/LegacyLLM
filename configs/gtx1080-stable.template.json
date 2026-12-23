@@ -1,0 +1,27 @@
+{
+    "exe": "__ENGINE_EXE__",
+    "cwd": "__ENGINE_DIR__",
+    "model_name": "deepseek-v4.1-flash-1214",
+    "tokenizer": "__MODEL_PACK__/tokenizer",
+    "log": "__LOG_FILE__",
+    "lib_dirs": [
+        "__CUDA_BIN__",
+        "__ENGINE_BUILD_DIR__"
+    ],
+    "args": [
+        "--pack", "__MODEL_PACK__",
+        "--gpus", "0",
+        "--max-context", "2048",
+        "--reserve-mib", "512",
+        "--vram-experts", "0",
+        "--cpu-threads", "6",
+        "--ssd-cache", "40",
+        "--ssd-policy", "lfulru",
+        "--mmap-experts", "on",
+        "--prefill-chunk", "256",
+        "--dspark", "none",
+        "--vision", "off",
+        "--experts", "6",
+        "--verbose"
+    ]
+}

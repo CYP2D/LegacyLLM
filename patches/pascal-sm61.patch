@@ -1,0 +1,87 @@
+diff --git a/src/dsv41/ds4_gguf.cu b/src/dsv41/ds4_gguf.cu
+index 68aa6d403..9731652b8 100644
+--- a/src/dsv41/ds4_gguf.cu
++++ b/src/dsv41/ds4_gguf.cu
+@@ -849,7 +849,7 @@ __global__ void __launch_bounds__(kThreads) mx_set_kernel(const SetK a) {
+ 
+ // the same on the tensor cores: a block BM rows x BN outputs, 8 warps each 16 rows x 32 outputs (2 fragments, gate and
+ // up: 4), a 32-value MXFP4 block of K a step (2 WMMA k-steps), the tiles in shared memory as F16
+-#if !defined(STRATA_USE_HIP)
++#if !defined(STRATA_USE_HIP) && !defined(STRATA_EXPERIMENTAL_SM60)
+ namespace wm = nvcuda::wmma;
+ constexpr int kLdT = 40;   // halves a tile row (32 + 8: WMMA wants a multiple of 8; the pad spreads the banks)
+ template <bool GATE_UP>
+@@ -1703,12 +1703,13 @@ void set_gate_up(const x3::SetArgs& sa, const float* x, int ldx, const int* row_
+     k.h = (__half*) h16;
+     k.ldo = ldh;
+     const dim3 grid((unsigned) ((sa.max_rows + BM - 1) / BM), (unsigned) (sa.n_ff / BN), (unsigned) sa.n_exp);
+-#if !defined(STRATA_USE_HIP)
+-    if (tc_ok()) strata_ds4_launch(mx_set_tc_kernel<true>, grid, kThreads, 0, s, k);
+-#else
++#if defined(STRATA_USE_HIP)
+     if (tc_ok()) strata_ds4_launch(mx_set_wmma_kernel<true>, grid, kThreads, 0, s, k);
+-#endif
+     else
++#elif !defined(STRATA_EXPERIMENTAL_SM60)
++    if (tc_ok()) strata_ds4_launch(mx_set_tc_kernel<true>, grid, kThreads, 0, s, k);
++    else
++#endif
+         strata_ds4_launch(mx_set_kernel<true>, grid, kThreads, 0, s, k);
+     check("set_gate_up");
+ }
+@@ -1760,12 +1761,13 @@ void set_down(const x3::SetArgs& sa, const uint16_t* h16, int ldh, float* y, int
+     k.y = y;
+     k.ldo = ldy;
+     const dim3 grid((unsigned) ((sa.max_rows + BM - 1) / BM), (unsigned) (sa.n_embd / BN), (unsigned) sa.n_exp);
+-#if !defined(STRATA_USE_HIP)
+-    if (tc_ok()) strata_ds4_launch(mx_set_tc_kernel<false>, grid, kThreads, 0, s, k);
+-#else
++#if defined(STRATA_USE_HIP)
+     if (tc_ok()) strata_ds4_launch(mx_set_wmma_kernel<false>, grid, kThreads, 0, s, k);
+-#endif
+     else
++#elif !defined(STRATA_EXPERIMENTAL_SM60)
++    if (tc_ok()) strata_ds4_launch(mx_set_tc_kernel<false>, grid, kThreads, 0, s, k);
++    else
++#endif
+         strata_ds4_launch(mx_set_kernel<false>, grid, kThreads, 0, s, k);
+     check("set_down");
+ }
+diff --git a/src/dsv41/ds4_iq.cu b/src/dsv41/ds4_iq.cu
+index 7d816d4aa..301653e5b 100644
+--- a/src/dsv41/ds4_iq.cu
++++ b/src/dsv41/ds4_iq.cu
+@@ -813,7 +813,7 @@ __global__ void __launch_bounds__(kThreads) set_kernel(const SetArgs a) {
+     }
+ }
+ 
+-#if !defined(STRATA_USE_HIP)
++#if !defined(STRATA_USE_HIP) && !defined(STRATA_EXPERIMENTAL_SM60)
+ // the same on the tensor cores (sm_70+): 8 warps each 16 rows x 32 outputs, the tiles F16 in shared memory
+ namespace wm = nvcuda::wmma;
+ constexpr int kLdT = 40;
+@@ -1187,7 +1187,7 @@ void launch_set(const SetArgs& a, dim3 grid, cudaStream_t s) {
+ #if defined(STRATA_USE_HIP)
+     if (hipk::launch<T, GU>(a, s)) return;   // (gfx12, STRATA_DS4_HIPK=1: the matrix-core tiles)
+ #endif
+-#if !defined(STRATA_USE_HIP)
++#if !defined(STRATA_USE_HIP) && !defined(STRATA_EXPERIMENTAL_SM60)
+     if (tc_ok()) {
+         strata_ds4_launch(set_tc_kernel<T, GU>, grid, kThreads, 0, s, a);
+         return;
+diff --git a/src/dsv41/vendor/moe_win.cu b/src/dsv41/vendor/moe_win.cu
+index 6254e1fd1..78087be41 100644
+--- a/src/dsv41/vendor/moe_win.cu
++++ b/src/dsv41/vendor/moe_win.cu
+@@ -14,7 +14,11 @@ constexpr int kWinEnt = kMaxWinTokens * 8;
+ // the entries grouped by expert slot (in order of first appearance), each group's members in entry order (t * 8 + i)
+ // (the tables in shared memory: as locals they were a 2.6 KB stack a thread, which the driver reserves for every thread
+ // the device can hold - ~420 MB on a V100 - and a launch failed "out of memory" once the expert pool had the rest)
++#if defined(STRATA_EXPERIMENTAL_SM60)
++__global__ void moe_win_group_kernel(const MoeWin w) {
++#else
+ __global__ void moe_win_group_kernel(const __grid_constant__ MoeWin w) {
++#endif
+     __shared__ unsigned long long gp[kWinEnt];
+     __shared__ int cnt[kWinEnt], gof[kWinEnt], fill[kWinEnt + 1];
+     if (threadIdx.x != 0) return;
